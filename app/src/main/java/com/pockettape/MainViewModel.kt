@@ -83,7 +83,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch { seekerConnect.restore() }
         refreshRadar()
-        scanMint("JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN")
+        scanMint("JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", switchToScanTab = false)
     }
 
     fun selectTab(tab: PocketTab) {
@@ -122,7 +122,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun scanMint(rawInput: String = _uiState.value.scanInput) = viewModelScope.launch {
+    fun scanMint(rawInput: String = _uiState.value.scanInput, switchToScanTab: Boolean = true) = viewModelScope.launch {
         val mint = MintExtractor.extract(rawInput)
         if (mint == null) {
             _uiState.update {
@@ -132,7 +132,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         _uiState.update {
             it.copy(
-                activeTab = PocketTab.SCAN,
+                activeTab = if (switchToScanTab) PocketTab.SCAN else it.activeTab,
                 scanInput = mint,
                 isScanning = true,
                 scanError = null,

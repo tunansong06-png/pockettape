@@ -634,7 +634,7 @@ private fun ScanScreen(
                                     onClick = { onSignRiskAttestation(scan) },
                                     enabled = !state.isWalletBusy,
                                     modifier = Modifier.weight(1f),
-                                    colors = ButtonDefaults.buttonColors(containerColor = SolanaPurple),
+                                    colors = ButtonDefaults.buttonColors(containerColor = SolanaPurple, contentColor = Color.White),
                                 ) {
                                     Text("Sign Risk Receipt", fontSize = 12.sp)
                                 }
@@ -642,7 +642,7 @@ private fun ScanScreen(
                                 Button(
                                     onClick = onConnectWallet,
                                     modifier = Modifier.weight(1f),
-                                    colors = ButtonDefaults.buttonColors(containerColor = SolanaPurple),
+                                    colors = ButtonDefaults.buttonColors(containerColor = SolanaPurple, contentColor = Color.White),
                                 ) {
                                     Text("Connect Seeker", fontSize = 12.sp)
                                 }

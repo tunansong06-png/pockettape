@@ -108,31 +108,35 @@ jobs:
             adb shell pm grant com.pockettape android.permission.POST_NOTIFICATIONS || true
             adb shell am start -n com.pockettape/.MainActivity
             sleep 6
-            # Start real Android emulator screen recording (30 seconds)
-            adb shell screenrecord --time-limit 28 --bit-rate 4000000 /sdcard/pockettape-demo.mp4 &
+            # Start real Android emulator screen recording (36 seconds across all 4 tabs + MWA flow)
+            adb shell screenrecord --time-limit 34 --bit-rate 4000000 /sdcard/pockettape-demo.mp4 &
             REC_PID=$!
-            sleep 4
-            adb exec-out screencap -p > demo-artifacts/screen-1-radar.png
-            # Scroll Radar slightly
-            adb shell input swipe 540 1600 540 900 400
-            sleep 3
-            # Tap Scan tab (bottom bar 2nd item on 1080x2400)
-            adb shell input tap 405 2280
             sleep 5
+            adb exec-out screencap -p > demo-artifacts/screen-1-radar.png
+            # Scroll live CoinGecko Radar feed
+            adb shell input swipe 540 1600 540 850 450
+            sleep 3
+            # Tap Scan tab (bottom NavigationBar sits at Y=2170 on Pixel 6 1080x2400)
+            adb shell input tap 405 2170
+            sleep 4
             adb exec-out screencap -p > demo-artifacts/screen-2-scan.png
-            adb shell input swipe 540 1600 540 1000 400
+            adb shell input swipe 540 1650 540 950 450
             sleep 3
-            # Tap Alerts tab (3rd item)
-            adb shell input tap 675 2280
+            # Tap Alerts tab
+            adb shell input tap 675 2170
             sleep 3
-            adb exec-out screencap -p > demo-artifacts/screen-3-alerts.png
-            # Tap "Check Now" button in top-right of Alerts screen
+            # Tap Check Now button to evaluate alerts & fire live Android notification
             adb shell input tap 900 320
             sleep 4
-            # Tap Seeker tab (4th item)
-            adb shell input tap 945 2280
+            adb exec-out screencap -p > demo-artifacts/screen-3-alerts.png
+            # Tap Seeker tab
+            adb shell input tap 945 2170
             sleep 3
             adb exec-out screencap -p > demo-artifacts/screen-4-seeker.png
+            # Tap SeekerConnectButton to show live Seeker Connect / MWA wallet dialog
+            adb shell input tap 400 720
+            sleep 3
+            adb exec-out screencap -p > demo-artifacts/screen-5-mwa.png
             wait $REC_PID || true
             sleep 2
             adb pull /sdcard/pockettape-demo.mp4 demo-artifacts/pockettape-demo.mp4

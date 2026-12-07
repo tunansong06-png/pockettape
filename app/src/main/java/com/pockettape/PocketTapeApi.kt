@@ -172,8 +172,28 @@ object PocketTapeApi {
             }.getOrNull()
         }
 
-        val mintRevoked = proxyScan?.mintRevoked ?: false
-        val freezeRevoked = proxyScan?.freezeRevoked ?: false
+        var mintRevoked = proxyScan?.mintRevoked ?: false
+        var freezeRevoked = proxyScan?.freezeRevoked ?: false
+        var decimals = proxyScan?.decimals ?: 0
+        var supplyUi = proxyScan?.supplyUi ?: 0.0
+        if (proxyScan == null || (decimals == 0 && supplyUi == 0.0)) {
+            runCatching {
+                val rpcPayload = """{"jsonrpc":"2.0","id":1,"method":"getAccountInfo","params":["$cleanMint",{"encoding":"jsonParsed"}]}"""
+                val rpcJson = JSONObject(postJson("https://solana-rpc.publicnode.com", rpcPayload))
+                val info = rpcJson.optJSONObject("result")
+                    ?.optJSONObject("value")
+                    ?.optJSONObject("data")
+                    ?.optJSONObject("parsed")
+                    ?.optJSONObject("info")
+                if (info != null) {
+                    mintRevoked = info.isNull("mintAuthority")
+                    freezeRevoked = info.isNull("freezeAuthority")
+                    decimals = info.optInt("decimals", 0)
+                    val rawSup = info.optString("supply", "0").toDoubleOrNull() ?: 0.0
+                    supplyUi = if (decimals > 0) rawSup / Math.pow(10.0, decimals.toDouble()) else rawSup
+                }
+            }
+        }
         var score = 100
         val flags = mutableListOf<String>()
         if (mintRevoked) {
@@ -230,8 +250,8 @@ object PocketTapeApi {
             poolAgeHours = ageHours,
             mintRevoked = mintRevoked,
             freezeRevoked = freezeRevoked,
-            decimals = proxyScan?.decimals ?: 0,
-            supplyUi = proxyScan?.supplyUi ?: 0.0,
+            decimals = decimals,
+            supplyUi = supplyUi,
             score = score,
             verdict = verdict,
             flags = flags,
@@ -263,6 +283,30 @@ object PocketTapeApi {
             totalValueUsd = enriched.sumOf { it.valueUsd },
             holdings = enriched,
         )
+    }
+
+    internal fun postJson(urlString: String, payload: String): String {
+        val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 10_000
+            readTimeout = 12_000
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "PocketTape-Android/1.0")
+        }
+        return try {
+            conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val body = stream?.let { s ->
+                BufferedReader(InputStreamReader(s)).use { it.readText() }
+            }.orEmpty()
+            if (code !in 200..299) throw IllegalStateException("HTTP $code: ${body.take(160)}")
+            body
+        } finally {
+            conn.disconnect()
+        }
     }
 
     internal fun getJson(urlString: String): String {
