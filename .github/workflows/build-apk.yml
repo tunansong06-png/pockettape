@@ -1,0 +1,146 @@
+name: Build & Release PocketTape Seeker APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept SDK licenses & install Android 37 platform if needed
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-37" "build-tools;36.0.0" >/dev/null 2>&1 || true
+
+      - name: Run JVM Unit Tests
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Build Debug & Release APKs
+        run: |
+          ./gradlew assembleDebug assembleRelease --stacktrace
+
+      - name: Sign Release APK for direct Seeker / Android installation
+        run: |
+          mkdir -p dist
+          keytool -genkeypair -v \
+            -keystore pockettape-release.jks \
+            -alias pockettape \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass pockettape2026 -keypass pockettape2026 \
+            -dname "CN=PocketTape, OU=SolanaSeeker, O=PocketTape, L=Shanghai, C=CN"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name zipalign | sort -V | tail -n 1)
+          UNSIGNED="app/build/outputs/apk/release/app-release-unsigned.apk"
+          if [ -f "$UNSIGNED" ]; then
+            "$ZIPALIGN" -v -p 4 "$UNSIGNED" dist/PocketTape-aligned.apk
+            "$APKSIGNER" sign --ks pockettape-release.jks --ks-pass pass:pockettape2026 --key-pass pass:pockettape2026 --ks-key-alias pockettape --out dist/PocketTape-v1.0.0.apk dist/PocketTape-aligned.apk
+            "$APKSIGNER" verify --verbose dist/PocketTape-v1.0.0.apk
+          else
+            cp app/build/outputs/apk/debug/app-debug.apk dist/PocketTape-v1.0.0.apk
+          fi
+          ls -lh dist/PocketTape-v1.0.0.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PocketTape-APK
+          path: dist/PocketTape-v1.0.0.apk
+
+      - name: Publish GitHub Release v1.0.0 with installable APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: PocketTape v1.0.0 (Solana Seeker Signed Android APK)
+          body: |
+            Native Kotlin + Jetpack Compose Android APK for Solana Seeker (Long Tail Hackathon — Seeker Mobile Apps Track).
+
+            - Built on the official `solana-mobile/templates` (`kotlin-compose-minimal`) with **Seeker Connect (MWA 2.0)**.
+            - **Zero API keys in APK**: All CoinGecko Onchain & Solana RPC requests run through `https://pockettape-api.pages.dev`.
+            - Features: Scan Before You Buy (QR/URL/Mint + Mint/Freeze Authority checks), Native Android Price Alerts (`PriceAlertReceiver` + system notifications), Home-Screen Watchlist Widget (`PocketTapeWidgetProvider`), and Seeker Genesis Token (SGT) verification.
+          files: dist/PocketTape-v1.0.0.apk
+          make_latest: true
+
+  emulator-demo:
+    needs: build-and-release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built APK
+        uses: actions/download-artifact@v4
+        with:
+          name: PocketTape-APK
+          path: dist
+
+      - name: Enable KVM for hardware-accelerated Android Emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Boot Android Emulator, install PocketTape APK, exercise tabs & record live demo video
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: false
+          script: |
+            mkdir -p demo-artifacts
+            adb install -r dist/PocketTape-v1.0.0.apk
+            adb shell pm grant com.pockettape android.permission.POST_NOTIFICATIONS || true
+            adb shell am start -n com.pockettape/.MainActivity
+            sleep 6
+            # Start real Android emulator screen recording (30 seconds)
+            adb shell screenrecord --time-limit 28 --bit-rate 4000000 /sdcard/pockettape-demo.mp4 &
+            REC_PID=$!
+            sleep 4
+            adb exec-out screencap -p > demo-artifacts/screen-1-radar.png
+            # Scroll Radar slightly
+            adb shell input swipe 540 1600 540 900 400
+            sleep 3
+            # Tap Scan tab (bottom bar 2nd item on 1080x2400)
+            adb shell input tap 405 2280
+            sleep 5
+            adb exec-out screencap -p > demo-artifacts/screen-2-scan.png
+            adb shell input swipe 540 1600 540 1000 400
+            sleep 3
+            # Tap Alerts tab (3rd item)
+            adb shell input tap 675 2280
+            sleep 3
+            adb exec-out screencap -p > demo-artifacts/screen-3-alerts.png
+            # Tap "Check Now" button in top-right of Alerts screen
+            adb shell input tap 900 320
+            sleep 4
+            # Tap Seeker tab (4th item)
+            adb shell input tap 945 2280
+            sleep 3
+            adb exec-out screencap -p > demo-artifacts/screen-4-seeker.png
+            wait $REC_PID || true
+            sleep 2
+            adb pull /sdcard/pockettape-demo.mp4 demo-artifacts/pockettape-demo.mp4
+            ls -lh demo-artifacts/
+
+      - name: Upload real Android Emulator screenshots & MP4 demo video
+        uses: actions/upload-artifact@v4
+        with:
+          name: PocketTape-Emulator-Demo
+          path: demo-artifacts/
